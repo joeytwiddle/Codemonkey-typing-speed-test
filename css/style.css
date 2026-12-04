@@ -1,6 +1,6 @@
 /* ============================================================
-   codemonkey — styles
-   A monkeytype-inspired typing test for code.
+   typing-speed-test — styles
+   Based on Codemonkey (MIT © fizzexual), monkeytype-inspired.
    Colours are driven entirely by CSS variables so themes are
    a matter of swapping the values on [data-theme].
    ============================================================ */
@@ -401,44 +401,134 @@ a { color: inherit; text-decoration: none; }
 .action-btn.primary:hover { filter: brightness(1.1); }
 .action-btn:active { transform: translateY(1px); }
 
-/* ---------- history drawer ---------- */
-.history-drawer {
-  position: fixed;
-  top: 0; right: 0; bottom: 0;
-  width: min(420px, 92vw);
-  background: var(--bg-alt);
-  box-shadow: -8px 0 40px rgba(0,0,0,0.4);
-  padding: 1.6rem;
-  z-index: 30;
+/* ---------- config extras ---------- */
+.name-input, .seed-input, .config-select {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--sub-alt); border-radius: 6px;
+  padding: 0.28rem 0.55rem; font-size: 0.82rem;
+  font-family: "JetBrains Mono", monospace;
+}
+.name-input { width: 15rem; }
+.seed-input { width: 9rem; }
+.name-input:focus, .seed-input:focus, .config-select:focus {
+  outline: none; border-color: var(--accent);
+}
+
+/* ---------- all-results screen ---------- */
+.history-screen {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  animation: slide-in 0.25s ease;
-  overflow-y: auto;
+  gap: 1.2rem;
+  animation: fade-up 0.3s ease;
 }
-@keyframes slide-in { from { transform: translateX(100%); } to { transform: none; } }
-.history-head { display: flex; align-items: center; justify-content: space-between; }
-.history-head h2 { color: var(--text); font-size: 1.1rem; font-weight: 500; }
-.history-head-actions { display: flex; align-items: center; gap: 0.6rem; }
-.text-btn { background: none; border: none; color: var(--sub); font-size: 0.82rem; }
-.text-btn:hover { color: var(--error); }
-.history-body { display: flex; flex-direction: column; gap: 0.5rem; }
-.history-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
+.history-head {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.8rem;
-  background: var(--bg);
+}
+.history-head h2 { color: var(--text); font-size: 1.1rem; font-weight: 500; }
+.history-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.ctl { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--sub); font-size: 0.82rem; }
+.ctl-input {
+  width: 3.4rem;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--sub-alt); border-radius: 6px;
+  padding: 0.25rem 0.4rem; font-size: 0.82rem;
+  font-family: "JetBrains Mono", monospace;
+}
+.ctl-input:focus { outline: none; border-color: var(--accent); }
+.text-btn { background: none; border: none; color: var(--sub); font-size: 0.82rem; }
+.text-btn:hover { color: var(--text); }
+.text-btn.danger:hover { color: var(--error); }
+.section-label { color: var(--sub); font-size: 0.85rem; font-weight: 500; }
+
+.compare-wrap { width: 100%; }
+#compare-graph { width: 100%; height: 240px; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin-top: 0.4rem; }
+.legend-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  background: none; border: none; color: var(--text);
+  font-size: 0.8rem; font-family: "JetBrains Mono", monospace;
+  padding: 0.15rem 0.4rem; border-radius: 6px;
+}
+.legend-chip:hover { background: var(--bg-alt); }
+.legend-chip .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.legend-chip.off { opacity: 0.35; }
+
+.results-list { display: flex; flex-direction: column; gap: 0.35rem; max-height: 46vh; overflow-y: auto; }
+.result-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto auto auto auto auto;
+  align-items: center;
+  gap: 0.9rem;
+  background: var(--bg-alt);
   border-radius: 8px;
-  padding: 0.6rem 0.9rem;
+  padding: 0.55rem 0.9rem;
   font-size: 0.85rem;
 }
-.history-row .h-meta { color: var(--sub); display: flex; flex-direction: column; }
-.history-row .h-meta .h-lang { color: var(--text); font-family: "JetBrains Mono", monospace; }
-.history-row .h-meta .h-date { font-size: 0.72rem; opacity: 0.7; }
-.history-row .h-wpm { font-family: "JetBrains Mono", monospace; color: var(--accent); font-size: 1.1rem; }
-.history-row .h-acc { font-family: "JetBrains Mono", monospace; color: var(--sub); }
-.history-empty { color: var(--sub); font-size: 0.9rem; text-align: center; padding: 2rem 0; opacity: 0.7; }
+.rr-main { display: flex; flex-direction: column; min-width: 0; }
+.rr-name { color: var(--text); font-family: "JetBrains Mono", monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-date { font-size: 0.72rem; color: var(--sub); }
+.rr-sub { font-size: 0.72rem; color: var(--sub); opacity: 0.8; }
+.rr-stat { font-family: "JetBrains Mono", monospace; color: var(--sub); min-width: 3.5ch; text-align: right; }
+.rr-stat.rr-top { color: var(--accent); font-weight: 500; font-size: 1rem; }
+.rr-del {
+  border: none; background: transparent; color: var(--sub);
+  font-size: 0.8rem; padding: 0.2rem 0.45rem; border-radius: 5px;
+}
+.rr-del:hover { color: var(--error); background: color-mix(in srgb, var(--error) 15%, transparent); }
+.results-empty { color: var(--sub); font-size: 0.9rem; text-align: center; padding: 2rem 0; opacity: 0.7; }
+
+.keymap { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.key-cell {
+  display: flex; flex-direction: column; align-items: center;
+  border-radius: 6px; padding: 0.3rem 0.5rem;
+  font-family: "JetBrains Mono", monospace;
+  color: var(--text); font-size: 0.8rem; line-height: 1.2;
+}
+.kc-char { font-weight: 700; }
+.kc-err { font-size: 0.68rem; opacity: 0.8; }
+
+/* ---------- custom text dialog ---------- */
+.dialog-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 40;
+}
+.dialog {
+  background: var(--bg-alt);
+  border-radius: 12px;
+  padding: 1.4rem;
+  width: min(620px, 92vw);
+  display: flex; flex-direction: column; gap: 0.8rem;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.dialog h3 { color: var(--text); font-size: 1rem; font-weight: 500; }
+.dialog .name-input { width: 100%; }
+.dialog textarea {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--sub-alt); border-radius: 8px;
+  padding: 0.7rem; font-family: "JetBrains Mono", monospace;
+  font-size: 0.9rem; resize: vertical;
+}
+.dialog textarea:focus { outline: none; border-color: var(--accent); }
+.dialog-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed;
+  bottom: 1.4rem; left: 50%; transform: translateX(-50%);
+  background: var(--bg-alt); color: var(--text);
+  border: 1px solid var(--sub-alt); border-radius: 8px;
+  padding: 0.55rem 1rem;
+  display: flex; align-items: center; gap: 0.9rem;
+  font-size: 0.85rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  z-index: 50;
+}
 
 /* ---------- footer ---------- */
 .bottom-bar {
@@ -452,26 +542,8 @@ a { color: inherit; text-decoration: none; }
   opacity: 0.75;
   padding-top: 0.5rem;
 }
-.footer-tip a { color: var(--sub); border-bottom: 1px dotted var(--sub-alt); }
-.footer-tip a:hover { color: var(--accent); border-color: var(--accent); }
-
-.footer-star {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--sub);
-  transition: color 0.15s ease;
-}
-.footer-star svg {
-  width: 14px; height: 14px; flex-shrink: 0;
-  fill: none; stroke: currentColor; stroke-width: 2;
-  stroke-linejoin: round; stroke-linecap: round;
-  transition: fill 0.2s ease, transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.footer-star strong { color: var(--text); font-weight: 500; transition: color 0.15s ease; }
-.footer-star:hover { color: var(--accent); }
-.footer-star:hover strong { color: var(--accent); }
-.footer-star:hover svg { fill: var(--accent); transform: rotate(72deg) scale(1.15); }
+.footer-note a { color: var(--sub); border-bottom: 1px dotted var(--sub-alt); }
+.footer-note a:hover { color: var(--accent); border-color: var(--accent); }
 
 /* ---------- utility ---------- */
 [hidden] { display: none !important; }

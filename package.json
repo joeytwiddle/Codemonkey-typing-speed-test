@@ -1,0 +1,14 @@
+{
+  "name": "typing-speed-test",
+  "version": "1.0.0",
+  "description": "Personal typing speed test: named test configs, percentile-based peak WPM/CPM recomputed from raw keystroke logs, comparison graph. Engine based on Codemonkey (MIT).",
+  "scripts": {
+    "test": "node --test"
+  },
+  "type": "commonjs",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

@@ -1,47 +1,50 @@
 /* ============================================================
-   app.js — codemonkey typing engine
-   Vanilla JS, no dependencies. Handles config, the typing test
-   itself (with auto-indentation for code), live + final stats,
-   the WPM graph, and localStorage persistence.
+   app.js — typing-speed-test
+   Based on Codemonkey (MIT © fizzexual). Rewritten around word
+   corpora, named tests, and a raw keystroke log per run, so any
+   percentile/window view can be recomputed from stored data.
+   Vanilla JS, no dependencies.
    ============================================================ */
 (function () {
   "use strict";
 
   let Themes = window.CodemonkeyThemes;
-  let SNIPPETS = window.CODE_SNIPPETS;
-  let LANGUAGES = window.LANGUAGES;
+  let Corpus = window.TSTCorpus;
+  let Metrics = window.TSTMetrics;
+  let Storage = window.TSTStorage;
+  let Store; // results store (localStorage backend)
 
   /* ---------- config (persisted) ---------- */
   let TIME_VALUES = [15, 30, 60, 120];
-  let SNIPPET_VALUES = [1, 3, 5];
-  let CONFIG_KEY = "codemonkey-config";
-  let STATS_KEY = "codemonkey-stats";
+  let CONFIG_KEY = "tst-config";
+  let PB_KEY = "tst-pb";
+  let TEXTS_KEY = "tst-texts";
+  let VIEW_KEY = "tst-view";
 
   let config = {
-    mode: "time",        // "time" | "snippet"
-    timeLimit: 60,       // seconds
-    snippetCount: 3,     // snippets
-    language: "javascript"
+    testName: "",
+    corpusId: "english1k",  // "english1k" or a saved custom text name
+    seed: "",               // optional; pins the random word corpus
+    timeLimit: 30
   };
+
+  let viewOpts = { percentile: 30, window: 2, step: 0.5 };
 
   /* ---------- runtime state ---------- */
   let st = null;
   function freshState() {
     return {
       target: "",
-      chars: [],          // span elements
-      charState: [],      // "pending" | "correct" | "incorrect"
-      auto: [],           // boolean: auto-filled (leading indentation)
+      chars: [],
+      charState: [],
+      auto: [],
       pos: 0,
       started: false,
       finished: false,
       startTime: 0,
-      correct: 0,         // user keystrokes that matched (drives wpm)
-      incorrect: 0,       // user keystrokes that missed (drives accuracy)
-      snippetsDone: 0,
-      samples: [],        // { t, wpm, raw, errors }
-      lastSecond: 0,
-      errorsThisSecond: 0,
+      keyLog: [],        // { t, expected, produced, correct } | { t, type: "backspace" }
+      corpusInfo: null,  // { mode, list, seedUsed, textName }
+      liveWpm: 0,
       timerId: null
     };
   }
@@ -49,9 +52,17 @@
   /* ---------- element refs ---------- */
   let el = {};
   function cacheEls() {
-    el.modeGroup = document.getElementById("mode-group");
     el.valueGroup = document.getElementById("value-group");
-    el.langGroup = document.getElementById("lang-group");
+    el.nameInput = document.getElementById("test-name");
+    el.corpusSelect = document.getElementById("corpus-select");
+    el.seedInput = document.getElementById("seed-input");
+    el.customTextBtn = document.getElementById("custom-text-btn");
+    el.textDialog = document.getElementById("text-dialog");
+    el.textName = document.getElementById("text-name");
+    el.textBody = document.getElementById("text-body");
+    el.textSave = document.getElementById("text-save");
+    el.textDelete = document.getElementById("text-delete");
+    el.textClose = document.getElementById("text-close");
     el.themeSelect = document.getElementById("theme-select");
     el.display = document.getElementById("code-display");
     el.caret = document.getElementById("caret");
@@ -59,27 +70,41 @@
     el.liveProgress = document.getElementById("live-progress");
     el.liveWpm = document.getElementById("live-wpm");
     el.liveAcc = document.getElementById("live-acc");
-    el.liveLang = document.getElementById("live-lang");
+    el.liveLabel = document.getElementById("live-label");
     el.testPanel = document.getElementById("test-panel");
     el.results = document.getElementById("results");
     el.restartBtn = document.getElementById("restart-btn");
     el.nextBtn = document.getElementById("next-btn");
     el.repeatBtn = document.getElementById("repeat-btn");
     el.rWpm = document.getElementById("r-wpm");
+    el.rTopWpm = document.getElementById("r-top-wpm");
+    el.rCpm = document.getElementById("r-cpm");
+    el.rTopCpm = document.getElementById("r-top-cpm");
     el.rAcc = document.getElementById("r-acc");
     el.rRaw = document.getElementById("r-raw");
-    el.rChars = document.getElementById("r-chars");
     el.rConsistency = document.getElementById("r-consistency");
     el.rTime = document.getElementById("r-time");
     el.rTest = document.getElementById("r-test");
     el.rPb = document.getElementById("r-pb");
     el.pbFlag = document.getElementById("pb-flag");
     el.graph = document.getElementById("wpm-graph");
-    el.historyDrawer = document.getElementById("history-drawer");
-    el.historyBody = document.getElementById("history-body");
-    el.historyToggle = document.getElementById("history-toggle");
-    el.closeHistory = document.getElementById("close-history");
-    el.clearHistory = document.getElementById("clear-history");
+    el.historyScreen = document.getElementById("history-screen");
+    el.resultsList = document.getElementById("results-list");
+    el.nameFilter = document.getElementById("name-filter");
+    el.percentileInput = document.getElementById("percentile-input");
+    el.windowInput = document.getElementById("window-input");
+    el.deleteNameBtn = document.getElementById("delete-name-btn");
+    el.compareGraph = document.getElementById("compare-graph");
+    el.legend = document.getElementById("legend");
+    el.keymap = document.getElementById("keymap");
+    el.exportJsonBtn = document.getElementById("export-json-btn");
+    el.exportCsvBtn = document.getElementById("export-csv-btn");
+    el.importInput = document.getElementById("import-input");
+    el.importBtn = document.getElementById("import-btn");
+    el.closeHistory = document.getElementById("close-history-screen");
+    el.toast = document.getElementById("toast");
+    el.toastMsg = document.getElementById("toast-msg");
+    el.toastUndo = document.getElementById("toast-undo");
   }
 
   /* ---------- persistence ---------- */
@@ -87,53 +112,93 @@
     try {
       let saved = JSON.parse(localStorage.getItem(CONFIG_KEY));
       if (saved && typeof saved === "object") {
-        if (saved.mode === "time" || saved.mode === "snippet") config.mode = saved.mode;
         if (TIME_VALUES.indexOf(saved.timeLimit) >= 0) config.timeLimit = saved.timeLimit;
-        if (SNIPPET_VALUES.indexOf(saved.snippetCount) >= 0) config.snippetCount = saved.snippetCount;
-        if (SNIPPETS[saved.language]) config.language = saved.language;
+        if (typeof saved.testName === "string") config.testName = saved.testName;
+        if (typeof saved.corpusId === "string") config.corpusId = saved.corpusId;
+        if (typeof saved.seed === "string") config.seed = saved.seed;
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      let v = JSON.parse(localStorage.getItem(VIEW_KEY));
+      if (v && typeof v === "object") {
+        if (v.percentile > 0 && v.percentile < 100) viewOpts.percentile = v.percentile;
+        if (v.window >= 0.5 && v.window <= 10) viewOpts.window = v.window;
       }
     } catch (e) { /* ignore */ }
   }
   function saveConfig() {
     try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch (e) {}
   }
-  function loadStats() {
+  function saveViewOpts() {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(viewOpts)); } catch (e) {}
+  }
+  function loadTexts() {
     try {
-      let s = JSON.parse(localStorage.getItem(STATS_KEY));
-      if (s && typeof s === "object") {
-        return { pb: s.pb || {}, history: s.history || [] };
-      }
-    } catch (e) {}
-    return { pb: {}, history: [] };
+      let t = JSON.parse(localStorage.getItem(TEXTS_KEY));
+      return t && typeof t === "object" ? t : {};
+    } catch (e) { return {}; }
   }
-  function saveStats(s) {
-    try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {}
+  function saveTexts(t) {
+    try { localStorage.setItem(TEXTS_KEY, JSON.stringify(t)); } catch (e) {}
   }
-  function configKeyStr() {
-    let v = config.mode === "time" ? config.timeLimit : config.snippetCount;
-    return config.language + ":" + config.mode + ":" + v;
+  function loadPb() {
+    try {
+      let p = JSON.parse(localStorage.getItem(PB_KEY));
+      return p && typeof p === "object" ? p : {};
+    } catch (e) { return {}; }
+  }
+  function savePb(p) {
+    try { localStorage.setItem(PB_KEY, JSON.stringify(p)); } catch (e) {}
   }
 
-  /* ---------- snippet handling ---------- */
-  function normalize(code) {
-    let lines = code.replace(/\t/g, "  ").split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      lines[i] = lines[i].replace(/\s+$/, ""); // strip trailing whitespace
+  /* ---------- corpus / target text ---------- */
+  function buildTarget() {
+    let texts = loadTexts();
+    let snippets = window.CODE_SNIPPETS || {};
+    if (snippets[config.corpusId]) {
+      let seed = config.seed === "" ? null
+        : (typeof config.seed === "string" ? TSTRng.seedFromString(config.seed) : config.seed >>> 0);
+      st.snippetRng = seed === null ? null : TSTRng.mulberry32(seed);
+      st.corpusInfo = { mode: "code", list: config.corpusId, seedUsed: seed, seedPinned: config.seed !== "" };
+      return pickSnippet();
     }
-    while (lines.length && lines[0] === "") lines.shift();
-    while (lines.length && lines[lines.length - 1] === "") lines.pop();
-    return lines.join("\n");
+    let corpus;
+    if (config.corpusId !== "english1k" && texts[config.corpusId]) {
+      corpus = { mode: "text", text: texts[config.corpusId] };
+    } else {
+      config.corpusId = "english1k";
+      let wordsNeeded = Math.max(200, Math.ceil(config.timeLimit * 12)); // 12 words/s ≈ far beyond any human
+      corpus = { mode: "words", list: "english1k", count: wordsNeeded, seed: config.seed === "" ? null : config.seed };
+    }
+    let built = Corpus.build(corpus);
+    st.corpusInfo = {
+      mode: corpus.mode,
+      list: corpus.mode === "words" ? "english1k" : undefined,
+      seedUsed: built.seedUsed,
+      seedPinned: corpus.mode === "words" && config.seed !== "",
+      textName: corpus.mode === "text" ? config.corpusId : undefined
+    };
+    return built.text;
   }
 
   let lastSnippetIndex = -1;
   function pickSnippet() {
-    let pool = SNIPPETS[config.language] || SNIPPETS.javascript;
-    let idx = Math.floor(Math.random() * pool.length);
-    if (pool.length > 1 && idx === lastSnippetIndex) {
-      idx = (idx + 1) % pool.length;
-    }
+    let pool = (window.CODE_SNIPPETS || {})[config.corpusId] || [];
+    if (pool.length === 0) return "";
+    let rand = st.snippetRng || Math.random;
+    let idx = Math.floor(rand() * pool.length);
+    if (pool.length > 1 && idx === lastSnippetIndex) idx = (idx + 1) % pool.length;
     lastSnippetIndex = idx;
     return normalize(pool[idx]);
+  }
+
+  // normalize a code snippet: spaces for tabs, trim lines, drop empty edges
+  function normalize(code) {
+    let lines = String(code).replace(/\t/g, "  ").split("\n");
+    for (let i = 0; i < lines.length; i++) lines[i] = lines[i].replace(/\s+$/, "");
+    while (lines.length && lines[0] === "") lines.shift();
+    while (lines.length && lines[lines.length - 1] === "") lines.pop();
+    return lines.join("\n");
   }
 
   /* ---------- rendering ---------- */
@@ -143,14 +208,18 @@
     st.chars = [];
     st.charState = [];
     st.auto = [];
+    appendChars(target);
+  }
+
+  function appendChars(text) {
     let frag = document.createDocumentFragment();
-    for (let i = 0; i < target.length; i++) {
-      let ch = target[i];
+    for (let i = 0; i < text.length; i++) {
+      let ch = text[i];
       let span = document.createElement("span");
       span.className = "ch";
       if (ch === "\n") {
         span.classList.add("nl");
-        span.textContent = "↵\n"; // visible return glyph + real newline
+        span.textContent = "↵\n";
       } else if (ch === " ") {
         span.classList.add("space");
         span.textContent = " ";
@@ -185,7 +254,6 @@
     let y = r.top - base.top + el.display.scrollTop;
     el.caret.style.left = x + "px";
     el.caret.style.top = y + "px";
-    // keep caret in view for tall snippets
     if (r.bottom > base.bottom - 8) {
       el.display.scrollTop += r.bottom - base.bottom + 40;
     } else if (r.top < base.top + 8) {
@@ -193,7 +261,7 @@
     }
   }
 
-  /* ---------- auto-indent ---------- */
+  /* ---------- auto-indent (custom text with newlines) ---------- */
   function skipAutoIndent() {
     while (st.pos < st.target.length) {
       let c = st.target[st.pos];
@@ -209,56 +277,45 @@
   }
 
   /* ---------- test lifecycle ---------- */
-  function loadTest(keepSnippet) {
+  function loadTest(keepTarget) {
     if (st && st.timerId) clearInterval(st.timerId);
-    let prevTarget = st && keepSnippet ? st.target : null;
+    let prevTarget = st && keepTarget ? st.target : null;
+    let prevInfo = st && keepTarget ? st.corpusInfo : null;
     st = freshState();
-    st.target = prevTarget || pickSnippet();
+    st.corpusInfo = prevInfo;
+    st.target = prevTarget || buildTarget();
     renderCode(st.target);
     skipAutoIndent();
     el.results.hidden = true;
     el.testPanel.hidden = false;
+    el.historyScreen.hidden = true;
     el.display.classList.remove("typing");
     el.liveBar.classList.add("dim");
     updateProgress();
     el.liveWpm.textContent = "0 wpm";
     el.liveAcc.textContent = "100%";
-    el.liveLang.textContent = langName(config.language);
-    updateCaret();
-  }
-
-  function loadNextSnippet() {
-    st.target = pickSnippet();
-    renderCode(st.target);
-    st.pos = 0;
-    skipAutoIndent();
+    el.liveLabel.textContent = liveLabel();
     updateCaret();
   }
 
   function start() {
     st.started = true;
     st.startTime = performance.now();
-    st.lastSecond = 0;
     el.display.classList.add("typing");
     el.liveBar.classList.remove("dim");
     st.timerId = setInterval(tick, 200);
   }
 
   function tick() {
-    let elapsed = elapsedSec();
     updateLive();
-    let sec = Math.floor(elapsed);
-    if (sec > st.lastSecond) {
-      st.lastSecond = sec;
-      st.samples.push({ t: sec, wpm: netWpm(), raw: rawWpm(), errors: st.errorsThisSecond });
-      st.errorsThisSecond = 0;
-    }
-    if (config.mode === "time" && elapsed >= config.timeLimit) {
-      finish();
-    }
+    if (elapsedSec() >= config.timeLimit) finish();
   }
 
   /* ---------- typing handlers ---------- */
+  function logKey(exp, produced, ok) {
+    st.keyLog.push({ t: Math.round(elapsedSec() * 1000), expected: exp, produced: produced, correct: ok });
+  }
+
   function typeChar(e) {
     if (st.finished) return;
     if (!st.started) start();
@@ -268,16 +325,14 @@
       // a newline is owed: typing a normal char is a miss, no advance
       st.charState[st.pos] = "incorrect";
       paint(st.pos);
-      st.incorrect++;
-      st.errorsThisSecond++;
+      logKey(exp, e.key, false);
       updateLive();
       return;
     }
     let ok = keystrokeMatches(e, exp);
     st.charState[st.pos] = ok ? "correct" : "incorrect";
     paint(st.pos);
-    if (ok) st.correct++;
-    else { st.incorrect++; st.errorsThisSecond++; }
+    logKey(exp, e.key, ok);
     st.pos++;
     afterAdvance();
   }
@@ -290,20 +345,20 @@
     if (exp === "\n") {
       st.charState[st.pos] = "correct";
       paint(st.pos);
-      st.correct++;
+      logKey(exp, "\n", true);
       st.pos++;
       skipAutoIndent();
       afterAdvance();
     } else {
       // enter pressed mid-line: a miss, no advance
-      st.incorrect++;
-      st.errorsThisSecond++;
+      logKey(exp, "\n", false);
       updateLive();
     }
   }
 
   function doBackspace() {
     if (st.finished || st.pos <= 0) return;
+    st.keyLog.push({ t: Math.round(elapsedSec() * 1000), type: "backspace" });
     st.pos--;
     if (st.auto[st.pos]) {
       // unwind the whole auto-indent run + the newline that produced it
@@ -327,126 +382,117 @@
     updateCaret();
     updateLive();
     if (st.pos >= st.target.length) {
-      st.snippetsDone++;
-      if (config.mode === "snippet") {
-        updateProgress();
-        if (st.snippetsDone >= config.snippetCount) finish();
-        else loadNextSnippet();
+      if (st.corpusInfo.mode === "code") {
+        st.target = pickSnippet(); // keep feeding snippets until the timer ends
+        renderCode(st.target);
+        st.pos = 0;
+        skipAutoIndent();
+        updateCaret();
       } else {
-        loadNextSnippet(); // time mode: keep feeding snippets
+        finish(); // text completed early; word buffer outlasts the timer
       }
     }
   }
 
-  /* ---------- stats math ---------- */
-  function elapsedSec() { return (performance.now() - st.startTime) / 1000; }
-  function netWpm() {
-    let m = elapsedSec() / 60;
-    return m > 0 ? (st.correct / 5) / m : 0;
-  }
-  function rawWpm() {
-    let m = elapsedSec() / 60;
-    return m > 0 ? ((st.correct + st.incorrect) / 5) / m : 0;
-  }
-  function accuracy() {
-    let total = st.correct + st.incorrect;
-    return total > 0 ? (st.correct / total) * 100 : 100;
-  }
-  function consistency() {
-    let vals = st.samples.map(function (s) { return s.raw; }).filter(function (v) { return v > 0; });
-    if (vals.length < 2) return 100;
-    let mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
-    if (mean === 0) return 0;
-    let variance = vals.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / vals.length;
-    let cv = Math.sqrt(variance) / mean;
-    return Math.max(0, Math.min(100, (1 - cv) * 100));
-  }
-
   /* ---------- live display ---------- */
+  function elapsedSec() {
+    return st.started ? (performance.now() - st.startTime) / 1000 : 0;
+  }
+  function liveStats() {
+    let chars = st.keyLog.filter(function (k) { return !k.type; });
+    let correct = 0, total = 0;
+    chars.forEach(function (k) { total++; if (k.correct) correct++; });
+    let m = elapsedSec() / 60;
+    return {
+      wpm: m > 0 ? (correct / 5) / m : 0,
+      acc: total > 0 ? (correct / total) * 100 : 100
+    };
+  }
   function updateProgress() {
-    if (config.mode === "time") {
-      let remaining = config.timeLimit;
-      if (st.started) remaining = Math.max(0, Math.ceil(config.timeLimit - elapsedSec()));
-      el.liveProgress.textContent = String(remaining);
-    } else {
-      let current = Math.min(st.snippetsDone + 1, config.snippetCount);
-      el.liveProgress.textContent = current + "/" + config.snippetCount;
-    }
+    let remaining = config.timeLimit;
+    if (st.started) remaining = Math.max(0, Math.ceil(config.timeLimit - elapsedSec()));
+    el.liveProgress.textContent = String(remaining);
   }
   function updateLive() {
     updateProgress();
-    el.liveWpm.textContent = Math.round(netWpm()) + " wpm";
-    el.liveAcc.textContent = Math.round(accuracy()) + "%";
+    let s = liveStats();
+    el.liveWpm.textContent = Math.round(s.wpm) + " wpm";
+    el.liveAcc.textContent = Math.round(s.acc) + "%";
   }
 
-  /* ---------- finish + results ---------- */
+  /* ---------- finish + run record ---------- */
   function finish() {
     if (st.finished) return;
     st.finished = true;
     if (st.timerId) clearInterval(st.timerId);
     el.display.classList.remove("typing");
-    // capture a final sample
-    st.samples.push({ t: elapsedSec(), wpm: netWpm(), raw: rawWpm(), errors: st.errorsThisSecond });
 
-    let wpm = Math.round(netWpm());
-    let raw = Math.round(rawWpm());
-    let acc = Math.round(accuracy());
-    let cons = Math.round(consistency());
     let secs = elapsedSec();
+    let a = Metrics.analyze(st.keyLog, secs, { window: viewOpts.window, step: viewOpts.step, percentile: viewOpts.percentile / 100 });
+    let wpm = Math.round(a.netWpm);
+    let topWpm = Math.round(a.topWpm);
+    let cpm = Math.round(a.cpm);
+    let topCpm = Math.round(a.topCpm);
+    let acc = Math.round(a.acc);
+    let raw = Math.round(a.rawWpm);
+    let cons = Math.round(a.consistency);
 
     el.rWpm.textContent = wpm;
+    el.rTopWpm.textContent = topWpm;
+    el.rCpm.textContent = cpm;
+    el.rTopCpm.textContent = topCpm;
     el.rAcc.textContent = acc + "%";
     el.rRaw.textContent = raw;
-    el.rChars.textContent = st.correct + "/" + st.incorrect;
     el.rConsistency.textContent = cons + "%";
     el.rTime.textContent = secs.toFixed(1) + "s";
-    el.rTest.textContent = testLabel();
+    el.rTest.textContent = runLabel();
 
-    let record = recordResult(wpm, acc, raw, cons);
-    el.rPb.textContent = record.pb ? record.pb.wpm + " wpm" : "—";
-    el.pbFlag.hidden = !record.isNewPb;
+    let run = {
+      date: Date.now(),
+      testName: config.testName.trim() || "unnamed",
+      corpus: st.corpusInfo,
+      duration: config.timeLimit,
+      elapsed: Math.round(secs * 1000) / 1000,
+      keyLog: st.keyLog,
+      derived: {
+        netWpm: wpm, rawWpm: raw, cpm: cpm, topWpm: topWpm, topCpm: topCpm,
+        acc: acc, consistency: cons
+      }
+    };
+    Store.add(run);
+
+    let pbKey = run.testName + "|" + config.corpusId + "|" + config.timeLimit;
+    let pb = loadPb();
+    let isNewPb = !pb[pbKey] || topWpm > pb[pbKey].topWpm;
+    if (isNewPb) pb[pbKey] = { topWpm: topWpm, date: run.date };
+    savePb(pb);
+    el.rPb.textContent = pb[pbKey] ? pb[pbKey].topWpm + " wpm" : "—";
+    el.pbFlag.hidden = !isNewPb;
 
     el.testPanel.hidden = true;
     el.results.hidden = false;
-    drawGraph(st.samples);
+    drawGraph(Metrics.windowSamples(st.keyLog, secs, { window: viewOpts.window, step: viewOpts.step }));
   }
 
-  function testLabel() {
-    let v = config.mode === "time" ? config.timeLimit + "s" : config.snippetCount + " snip";
-    return langName(config.language) + " · " + v;
+  function liveLabel() {
+    if (config.corpusId === "english1k") return "english 1k";
+    let texts = loadTexts();
+    if (texts[config.corpusId]) return "text: " + config.corpusId;
+    return "code: " + config.corpusId;
   }
-  function langName(id) {
-    for (let i = 0; i < LANGUAGES.length; i++) {
-      if (LANGUAGES[i].id === id) return LANGUAGES[i].name;
-    }
-    return id;
-  }
-
-  function recordResult(wpm, acc, raw, cons) {
-    let stats = loadStats();
-    let key = configKeyStr();
-    let prev = stats.pb[key];
-    let isNewPb = !prev || wpm > prev.wpm;
-    if (isNewPb) {
-      stats.pb[key] = { wpm: wpm, acc: acc, date: Date.now() };
-    }
-    stats.history.unshift({
-      date: Date.now(),
-      language: config.language,
-      mode: config.mode,
-      value: config.mode === "time" ? config.timeLimit : config.snippetCount,
-      wpm: wpm, raw: raw, acc: acc, consistency: cons
-    });
-    if (stats.history.length > 50) stats.history.length = 50;
-    saveStats(stats);
-    return { pb: stats.pb[key], isNewPb: isNewPb };
+  function runLabel() {
+    return (config.testName.trim() || "unnamed") + " · " + liveLabel() + " · " + config.timeLimit + "s";
   }
 
-  /* ---------- graph ---------- */
-  function drawGraph(samples) {
+  /* ---------- graph (per-run window samples) ---------- */
+  function drawGraph(samples, attempt) {
     let canvas = el.graph;
     let rect = canvas.getBoundingClientRect();
-    if (rect.width === 0) { setTimeout(function () { drawGraph(samples); }, 50); return; }
+    if (rect.width === 0) {
+      attempt = attempt || 0;
+      if (attempt < 20) setTimeout(function () { drawGraph(samples, attempt + 1); }, 50);
+      return;
+    }
     let dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(rect.width * dpr);
     canvas.height = Math.round(rect.height * dpr);
@@ -480,7 +526,6 @@
     function px(t) { return padL + (t / maxT) * plotW; }
     function py(w) { return padT + plotH - (w / maxWpm) * plotH; }
 
-    // grid + y labels
     ctx.font = "11px 'JetBrains Mono', monospace";
     ctx.textBaseline = "middle";
     ctx.strokeStyle = colGrid;
@@ -502,25 +547,9 @@
     }
     ctx.globalAlpha = 1;
 
-    // raw line (faint)
     drawLine(ctx, pts, px, py, "raw", colSub, 1.5, 0.5);
-    // wpm line (accent)
     drawLine(ctx, pts, px, py, "wpm", colAccent, 2.5, 1);
 
-    // error markers
-    pts.forEach(function (p) {
-      if (p.errors && p.errors > 0) {
-        let x = px(p.t), y = py(p.wpm);
-        ctx.beginPath();
-        ctx.moveTo(x - 3, y - 3); ctx.lineTo(x + 3, y + 3);
-        ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 3, y + 3);
-        ctx.strokeStyle = colError;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-    });
-
-    // legend
     ctx.textAlign = "left";
     ctx.fillStyle = colAccent;
     ctx.fillText("wpm", padL + 4, padT + 6);
@@ -543,64 +572,310 @@
     ctx.globalAlpha = 1;
   }
 
-  /* ---------- history drawer ---------- */
+  /* ---------- all-results page ---------- */
+  const PALETTE = ["#e2b714", "#7ad1a6", "#69b7e2", "#e2699e", "#c3a2e2",
+    "#92e269", "#e2a269", "#69e2d1", "#b769e2", "#e26969", "#69aee2", "#d1e269"];
+  let hiddenNames = {};
+
   function openHistory() {
-    renderHistory();
-    el.historyDrawer.hidden = false;
+    el.historyScreen.hidden = false;
+    el.testPanel.hidden = true;
+    el.results.hidden = true;
+    renderResultsPage();
   }
-  function closeHistoryDrawer() { el.historyDrawer.hidden = true; }
-  function renderHistory() {
-    let stats = loadStats();
-    let h = stats.history || [];
-    if (h.length === 0) {
-      el.historyBody.innerHTML = '<div class="history-empty">no tests yet — go type some code!</div>';
+  function closeHistoryScreen() {
+    el.historyScreen.hidden = true;
+    loadTest(false);
+  }
+
+  // headline numbers recomputed from the raw key log at the current view settings
+  function rederive(run, o) {
+    let a = Metrics.analyze(run.keyLog || [], run.elapsed || 0, o);
+    return {
+      netWpm: Math.round(a.netWpm), rawWpm: Math.round(a.rawWpm),
+      cpm: Math.round(a.cpm), topWpm: Math.round(a.topWpm), topCpm: Math.round(a.topCpm),
+      acc: Math.round(a.acc), consistency: Math.round(a.consistency), raw: a
+    };
+  }
+
+  function renderResultsPage() {
+    let o = { window: viewOpts.window, step: viewOpts.step, percentile: viewOpts.percentile / 100 };
+    let runs = Store.list().map(function (r) {
+      let d = rederive(r, o);
+      return Object.assign({}, r, { view: d });
+    });
+    let filter = el.nameFilter.value || "__all";
+    if (filter !== "__all") runs = runs.filter(function (r) { return r.testName === filter; });
+
+    renderNameFilter(runs);
+    renderCompareGraph(runs);
+    renderKeyMap(runs);
+    renderList(runs);
+    el.percentileInput.value = viewOpts.percentile;
+    el.windowInput.value = viewOpts.window;
+  }
+
+  function renderNameFilter(runs) {
+    let names = [];
+    let seen = {};
+    Store.list().forEach(function (r) {
+      let n = r.testName || "unnamed";
+      if (!(n in seen)) { seen[n] = true; names.push(n); }
+    });
+    let cur = el.nameFilter.value;
+    el.nameFilter.innerHTML = "";
+    let all = document.createElement("option");
+    all.value = "__all";
+    all.textContent = "all names (" + Store.list().length + " runs)";
+    el.nameFilter.appendChild(all);
+    names.forEach(function (n) {
+      let opt = document.createElement("option");
+      opt.value = n;
+      opt.textContent = n;
+      el.nameFilter.appendChild(opt);
+    });
+    if (cur && (cur === "__all" || names.indexOf(cur) >= 0)) el.nameFilter.value = cur;
+    el.deleteNameBtn.textContent = cur === "__all" || cur === ""
+      ? "delete all for name…" : "delete all: " + cur;
+  }
+
+  function renderList(runs) {
+    if (runs.length === 0) {
+      el.resultsList.innerHTML = '<div class="results-empty">no runs yet — go type!</div>';
       return;
     }
     let html = "";
-    for (let i = 0; i < h.length; i++) {
-      let r = h[i];
-      let v = r.mode === "time" ? r.value + "s" : r.value + " snip";
+    runs.forEach(function (r) {
+      let d = r.view;
       html +=
-        '<div class="history-row">' +
-          '<div class="h-meta">' +
-            '<span class="h-lang">' + langName(r.language) + " · " + v + "</span>" +
-            '<span class="h-date">' + formatDate(r.date) + "</span>" +
+        '<div class="result-row" data-id="' + r.id + '">' +
+          '<div class="rr-main">' +
+            '<span class="rr-name">' + escapeHtml(r.testName) + "</span>" +
+            '<span class="rr-date">' + formatDate(r.date) + "</span>" +
+            '<span class="rr-sub">' + corpusLabel(r) + " · " + (r.elapsed || 0).toFixed(1) + "s</span>" +
           "</div>" +
-          '<span class="h-wpm">' + r.wpm + "</span>" +
-          '<span class="h-acc">' + r.acc + "%</span>" +
+          '<span class="rr-stat rr-top" title="top ' + viewOpts.percentile + '% wpm">' + d.topWpm + "</span>" +
+          '<span class="rr-stat" title="wpm">' + d.netWpm + "</span>" +
+          '<span class="rr-stat" title="top ' + viewOpts.percentile + '% cpm">' + d.topCpm + "</span>" +
+          '<span class="rr-stat" title="cpm">' + d.cpm + "</span>" +
+          '<span class="rr-stat" title="accuracy">' + d.acc + "%</span>" +
+          '<span class="rr-stat" title="consistency">' + d.consistency + "%</span>" +
+          '<button class="rr-del" title="delete this run">✕</button>' +
         "</div>";
-    }
-    el.historyBody.innerHTML = html;
+    });
+    el.resultsList.innerHTML = html;
   }
-  function formatDate(ts) {
-    try {
-      let d = new Date(ts);
-      return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    } catch (e) { return ""; }
+
+  function corpusLabel(r) {
+    let c = r.corpus || {};
+    if (c.mode === "text") return "text: " + (c.textName || "custom");
+    if (c.mode === "code") return "code: " + (c.list || "?");
+    return "english1k" + (c.seedPinned && c.seedUsed != null ? " · seed " + c.seedUsed : "");
+  }
+
+  function renderCompareGraph(runs, attempt) {
+    let canvas = el.compareGraph;
+    let rect = canvas.getBoundingClientRect();
+    if (rect.width === 0) {
+      attempt = attempt || 0;
+      if (attempt < 20) setTimeout(function () { renderCompareGraph(runs, attempt + 1); }, 50);
+      return;
+    }
+    let dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    let ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let W = rect.width, H = rect.height;
+    ctx.clearRect(0, 0, W, H);
+    if (runs.length === 0) return;
+
+    let padL = 36, padR = 12, padT = 14, padB = 22;
+    let plotW = W - padL - padR;
+    let plotH = H - padT - padB;
+
+    let colSub = Themes.color("--sub");
+    let colGrid = Themes.color("--sub-alt");
+
+    let byName = {};
+    runs.forEach(function (r) {
+      (byName[r.testName] = byName[r.testName] || []).push(r);
+    });
+    let names = Object.keys(byName).sort();
+    let nameColor = {};
+    names.forEach(function (n, i) { nameColor[n] = PALETTE[i % PALETTE.length]; });
+
+    let minDate = Infinity, maxDate = -Infinity, maxWpm = 10;
+    names.forEach(function (n) {
+      byName[n].forEach(function (r) {
+        minDate = Math.min(minDate, r.date);
+        maxDate = Math.max(maxDate, r.date);
+        maxWpm = Math.max(maxWpm, r.view.topWpm);
+      });
+    });
+    if (maxDate === minDate) maxDate = minDate + 1;
+    maxWpm = Math.ceil(maxWpm / 20) * 20;
+
+    function px(t) { return padL + ((t - minDate) / (maxDate - minDate)) * plotW; }
+    function py(w) { return padT + plotH - (w / maxWpm) * plotH; }
+
+    ctx.font = "11px 'JetBrains Mono', monospace";
+    ctx.textBaseline = "middle";
+    ctx.strokeStyle = colGrid;
+    ctx.globalAlpha = 0.4;
+    let steps = 4;
+    for (let i = 0; i <= steps; i++) {
+      let val = (maxWpm / steps) * i;
+      let y = py(val);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = colSub;
+      ctx.textAlign = "right";
+      ctx.fillText(String(Math.round(val)), padL - 8, y);
+      ctx.globalAlpha = 0.4;
+    }
+    ctx.globalAlpha = 1;
+
+    names.forEach(function (n) {
+      if (hiddenNames[n]) return;
+      let pts = byName[n].slice().sort(function (a, b) { return a.date - b.date; });
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = nameColor[n];
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      pts.forEach(function (r, i) {
+        let x = px(r.date), y = py(r.view.topWpm);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      pts.forEach(function (r) {
+        ctx.beginPath();
+        ctx.arc(px(r.date), py(r.view.topWpm), 3, 0, Math.PI * 2);
+        ctx.fillStyle = nameColor[n];
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    });
+
+    // legend chips
+    el.legend.innerHTML = "";
+    names.forEach(function (n) {
+      let chip = document.createElement("button");
+      chip.className = "legend-chip" + (hiddenNames[n] ? " off" : "");
+      chip.innerHTML = '<span class="dot" style="background:' + nameColor[n] + '"></span>' + escapeHtml(n);
+      chip.title = "click to show/hide";
+      chip.addEventListener("click", function () {
+        hiddenNames[n] = !hiddenNames[n];
+        renderResultsPage();
+      });
+      el.legend.appendChild(chip);
+    });
+  }
+
+  function renderKeyMap(runs) {
+    let agg = {};
+    runs.forEach(function (r) {
+      let pk = (r.view.raw && r.view.raw.perKey) || {};
+      Object.keys(pk).forEach(function (k) {
+        let e = agg[k] || (agg[k] = { correct: 0, incorrect: 0 });
+        e.correct += pk[k].correct;
+        e.incorrect += pk[k].incorrect;
+      });
+    });
+    let keys = Object.keys(agg).filter(function (k) {
+      return k.trim().length === 1 && k !== "\n";
+    });
+    keys.sort(function (a, b) {
+      let d = agg[b].incorrect - agg[a].incorrect;
+      return d !== 0 ? d : agg[a].correct - agg[b].correct;
+    });
+    let shown = keys.slice(0, 26);
+    if (shown.length === 0) {
+      el.keymap.innerHTML = '<div class="results-empty">no keystroke data yet</div>';
+      return;
+    }
+    let maxErr = Math.max(1, Math.max.apply(null, shown.map(function (k) { return agg[k].incorrect; })));
+    let html = "";
+    shown.forEach(function (k) {
+      let e = agg[k];
+      let rate = e.incorrect / Math.max(1, e.correct + e.incorrect);
+      let alpha = e.incorrect === 0 ? 0 : 0.15 + 0.75 * (e.incorrect / maxErr);
+      html += '<div class="key-cell" style="background:rgba(226,105,105,' + alpha.toFixed(2) + ')" ' +
+        'title="' + e.correct + ' correct / ' + e.incorrect + ' incorrect">' +
+        '<span class="kc-char">' + escapeHtml(k === " " ? "␣" : k) + "</span>" +
+        '<span class="kc-err">' + e.incorrect + "</span></div>";
+    });
+    el.keymap.innerHTML = html;
+  }
+
+  /* ---------- export / import / delete / toast ---------- */
+  function download(filename, text, type) {
+    let blob = new Blob([text], { type: type });
+    let url = URL.createObjectURL(blob);
+    let a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  let lastDeleted = null;
+  function showToast(msg, undoRun) {
+    el.toastMsg.textContent = msg;
+    el.toastUndo.hidden = !undoRun;
+    lastDeleted = undoRun || null;
+    el.toast.hidden = false;
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(function () { el.toast.hidden = true; }, 6000);
   }
 
   /* ---------- config UI ---------- */
   function buildValueButtons() {
-    let values = config.mode === "time" ? TIME_VALUES : SNIPPET_VALUES;
-    let current = config.mode === "time" ? config.timeLimit : config.snippetCount;
     el.valueGroup.innerHTML = "";
-    values.forEach(function (v) {
+    TIME_VALUES.forEach(function (v) {
       let b = document.createElement("button");
-      b.className = "config-btn" + (v === current ? " active" : "");
-      b.textContent = String(v);
+      b.className = "config-btn" + (v === config.timeLimit ? " active" : "");
+      b.textContent = String(v) + "s";
       b.dataset.value = v;
       el.valueGroup.appendChild(b);
     });
   }
-  function buildLangButtons() {
-    el.langGroup.innerHTML = "";
-    LANGUAGES.forEach(function (l) {
-      let b = document.createElement("button");
-      b.className = "config-btn" + (l.id === config.language ? " active" : "");
-      b.textContent = l.name;
-      b.dataset.lang = l.id;
-      el.langGroup.appendChild(b);
+  function buildCorpusOptions() {
+    let texts = loadTexts();
+    let snippets = window.CODE_SNIPPETS || {};
+    el.corpusSelect.innerHTML = "";
+    let en = document.createElement("option");
+    en.value = "english1k";
+    en.textContent = "english 1k";
+    el.corpusSelect.appendChild(en);
+    Object.keys(snippets).sort().forEach(function (id) {
+      let opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = "code: " + id;
+      el.corpusSelect.appendChild(opt);
     });
+    Object.keys(texts).sort().forEach(function (name) {
+      let opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = "text: " + name;
+      el.corpusSelect.appendChild(opt);
+    });
+    if (el.corpusSelect.querySelector('[value="' + cssEscape(config.corpusId) + '"]')) {
+      el.corpusSelect.value = config.corpusId;
+    } else {
+      config.corpusId = "english1k";
+      el.corpusSelect.value = "english1k";
+    }
+    el.seedInput.value = config.seed;
+  }
+  function cssEscape(s) {
+    return String(s).replace(/["\\\]]/g, "\\$&");
   }
   function buildThemeOptions() {
     el.themeSelect.innerHTML = "";
@@ -611,19 +886,23 @@
       el.themeSelect.appendChild(o);
     });
   }
-  function syncModeButtons() {
-    let btns = el.modeGroup.querySelectorAll("[data-mode]");
-    btns.forEach(function (b) {
-      b.classList.toggle("active", b.dataset.mode === config.mode);
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  function formatDate(ts) {
+    try {
+      let d = new Date(ts);
+      return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return ""; }
+  }
 
-  /* ---------- keyboard-layout-agnostic matching ----------
+  /* ---------- keyboard-layout-agnostic matching (from Codemonkey) ----------
      A keystroke counts as correct if the produced character matches (the normal
      case, incl. AltGr symbols) OR if the physical key (event.code) is the
-     US-QWERTY key for the expected character. That lets QWERTZ/AZERTY/Dvorak
-     users type code by physical position — e.g. the key where '=' sits on a US
-     keyboard counts as '=' even if that key prints '+' on their layout. */
+     US-QWERTY key for the expected character. */
   const US_LAYOUT = {
     KeyA: "aA", KeyB: "bB", KeyC: "cC", KeyD: "dD", KeyE: "eE", KeyF: "fF", KeyG: "gG", KeyH: "hH",
     KeyI: "iI", KeyJ: "jJ", KeyK: "kK", KeyL: "lL", KeyM: "mM", KeyN: "nN", KeyO: "oO", KeyP: "pP",
@@ -642,7 +921,6 @@
     if (!pair) return null;
     let lo = pair[0], hi = pair[1];
     if (lo >= "a" && lo <= "z") {
-      // letter key: take case from the character actually produced (honours Shift + CapsLock)
       let k = e.key;
       let upper = k && k.length === 1 && k.toLowerCase() !== k.toUpperCase() && k === k.toUpperCase();
       return upper ? hi : lo;
@@ -650,23 +928,24 @@
     return e.shiftKey ? hi : lo;
   }
   function keystrokeMatches(e, exp) {
-    if (e.key === exp) return true;          // produced character matches (incl. AltGr symbols)
+    if (e.key === exp) return true;
     let p = usPositionChar(e);
-    return p !== null && p === exp;          // physical key matches the US-QWERTY position of exp
+    return p !== null && p === exp;
   }
 
   /* ---------- key handling ---------- */
   function onKeyDown(e) {
     let tag = e.target && e.target.tagName;
     if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
-    // AltGr (used for { } [ ] @ \ etc. on QWERTZ/AZERTY) reports as Ctrl+Alt on
-    // Windows — let it through so those symbols are typable; block real shortcuts.
     let altGraph = (e.getModifierState && e.getModifierState("AltGraph")) || (e.ctrlKey && e.altKey);
     if ((e.ctrlKey || e.metaKey || e.altKey) && !altGraph) return;
 
-    // an open panel swallows typing; Escape closes it
-    if (!el.historyDrawer.hidden) {
-      if (e.key === "Escape") { e.preventDefault(); closeHistoryDrawer(); }
+    if (!el.textDialog.hidden) {
+      if (e.key === "Escape") { e.preventDefault(); closeTextDialog(); }
+      return;
+    }
+    if (!el.historyScreen.hidden) {
+      if (e.key === "Escape") { e.preventDefault(); closeHistoryScreen(); }
       return;
     }
 
@@ -684,39 +963,69 @@
     // ignore everything else (arrows, function keys, modifiers alone)
   }
 
+  /* ---------- text dialog ---------- */
+  function openTextDialog() {
+    el.textName.value = config.corpusId === "english1k" ? "" : config.corpusId;
+    el.textBody.value = loadTexts()[el.textName.value] || "";
+    el.textDialog.hidden = false;
+    el.textName.focus();
+  }
+  function closeTextDialog() {
+    el.textDialog.hidden = true;
+    buildCorpusOptions();
+  }
+
   /* ---------- wiring ---------- */
   function wire() {
-    el.modeGroup.addEventListener("click", function (e) {
-      let btn = e.target.closest("[data-mode]");
-      if (!btn) return;
-      config.mode = btn.dataset.mode;
-      saveConfig();
-      syncModeButtons();
-      buildValueButtons();
-      loadTest(false);
-      btn.blur();
-    });
-
     el.valueGroup.addEventListener("click", function (e) {
       let btn = e.target.closest("[data-value]");
       if (!btn) return;
-      let v = parseInt(btn.dataset.value, 10);
-      if (config.mode === "time") config.timeLimit = v;
-      else config.snippetCount = v;
+      config.timeLimit = parseInt(btn.dataset.value, 10);
       saveConfig();
       buildValueButtons();
       loadTest(false);
       btn.blur();
     });
 
-    el.langGroup.addEventListener("click", function (e) {
-      let btn = e.target.closest("[data-lang]");
-      if (!btn) return;
-      config.language = btn.dataset.lang;
+    el.nameInput.addEventListener("input", function () {
+      config.testName = el.nameInput.value;
       saveConfig();
-      buildLangButtons();
+      el.liveLabel.textContent = liveLabel();
+    });
+    el.corpusSelect.addEventListener("change", function () {
+      config.corpusId = el.corpusSelect.value;
+      saveConfig();
       loadTest(false);
-      btn.blur();
+    });
+    el.seedInput.addEventListener("input", function () {
+      config.seed = el.seedInput.value;
+      saveConfig();
+    });
+    el.customTextBtn.addEventListener("click", openTextDialog);
+
+    el.textClose.addEventListener("click", closeTextDialog);
+    el.textSave.addEventListener("click", function () {
+      let name = el.textName.value.trim();
+      let body = el.textBody.value;
+      if (!name || !body.trim()) return;
+      let texts = loadTexts();
+      texts[name] = body;
+      saveTexts(texts);
+      config.corpusId = name;
+      saveConfig();
+      closeTextDialog();
+      loadTest(false);
+    });
+    el.textDelete.addEventListener("click", function () {
+      let name = el.textName.value.trim();
+      if (!name) return;
+      let texts = loadTexts();
+      delete texts[name];
+      saveTexts(texts);
+      if (config.corpusId === name) { config.corpusId = "english1k"; saveConfig(); }
+      el.textName.value = "";
+      el.textBody.value = "";
+      buildCorpusOptions();
     });
 
     el.themeSelect.addEventListener("change", function (e) {
@@ -728,37 +1037,96 @@
     el.nextBtn.addEventListener("click", function () { loadTest(false); el.nextBtn.blur(); });
     el.repeatBtn.addEventListener("click", function () { loadTest(true); el.repeatBtn.blur(); });
 
-    el.historyToggle.addEventListener("click", openHistory);
-    el.closeHistory.addEventListener("click", closeHistoryDrawer);
-    el.clearHistory.addEventListener("click", function () {
-      let stats = loadStats();
-      stats.history = [];
-      saveStats(stats);
-      renderHistory();
+    document.getElementById("history-toggle").addEventListener("click", function () {
+      if (el.historyScreen.hidden) openHistory();
+      else closeHistoryScreen();
+    });
+    el.closeHistory.addEventListener("click", closeHistoryScreen);
+
+    el.nameFilter.addEventListener("change", renderResultsPage);
+    el.percentileInput.addEventListener("change", function () {
+      let v = parseFloat(el.percentileInput.value);
+      if (v >= 1 && v <= 100) { viewOpts.percentile = v; saveViewOpts(); }
+      el.percentileInput.value = viewOpts.percentile;
+      renderResultsPage();
+    });
+    el.windowInput.addEventListener("change", function () {
+      let v = parseFloat(el.windowInput.value);
+      if (v >= 0.5 && v <= 10) { viewOpts.window = v; saveViewOpts(); }
+      el.windowInput.value = viewOpts.window;
+      renderResultsPage();
+    });
+
+    el.resultsList.addEventListener("click", function (e) {
+      let del = e.target.closest(".rr-del");
+      if (!del) return;
+      let row = del.closest(".result-row");
+      let id = row.dataset.id;
+      let run = Store.list().filter(function (r) { return r.id === id; })[0];
+      if (!run) return;
+      Store.remove(id);
+      renderResultsPage();
+      showToast("run deleted", run);
+    });
+    el.deleteNameBtn.addEventListener("click", function () {
+      let name = el.nameFilter.value === "__all" ? "" : el.nameFilter.value;
+      if (!name) { showToast("pick a name in the filter first"); return; }
+      if (!window.confirm("delete ALL runs of \"" + name + "\"?")) return;
+      let n = Store.removeByName(name);
+      el.nameFilter.value = "__all";
+      renderResultsPage();
+      showToast(n + " runs deleted");
+    });
+    el.toastUndo.addEventListener("click", function () {
+      if (lastDeleted) { Store.add(lastDeleted); lastDeleted = null; el.toast.hidden = true; renderResultsPage(); }
+    });
+
+    el.exportJsonBtn.addEventListener("click", function () {
+      download("typing-results.json", Store.exportJSON(), "application/json");
+    });
+    el.exportCsvBtn.addEventListener("click", function () {
+      download("typing-results.csv", Store.exportCSV(), "text/csv");
+    });
+    el.importBtn.addEventListener("click", function () { el.importInput.click(); });
+    el.importInput.addEventListener("change", function () {
+      let file = el.importInput.files[0];
+      if (!file) return;
+      let reader = new FileReader();
+      reader.onload = function () {
+        try {
+          let res = Store.importJSON(String(reader.result), true);
+          renderResultsPage();
+          showToast("imported " + res.added + " runs");
+        } catch (err) {
+          showToast("import failed: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      el.importInput.value = "";
     });
 
     document.addEventListener("keydown", onKeyDown);
 
     window.addEventListener("resize", function () {
-      if (st && st.finished) drawGraph(st.samples);
+      if (st && st.finished) drawGraph(Metrics.windowSamples(st.keyLog, elapsedSec(), { window: viewOpts.window, step: viewOpts.step }));
       else if (st) updateCaret();
     });
   }
 
   /* ---------- init ---------- */
   function init() {
+    Store = Storage.create(localStorage, "tst-results");
     cacheEls();
     loadConfig();
     let theme = Themes.load();
     Themes.apply(theme);
     buildThemeOptions();
     el.themeSelect.value = theme;
-    syncModeButtons();
+    el.nameInput.value = config.testName;
     buildValueButtons();
-    buildLangButtons();
+    buildCorpusOptions();
     wire();
     loadTest(false);
-    // reposition the caret once the web font has loaded (metrics change)
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { if (st && !st.finished) updateCaret(); });
     }

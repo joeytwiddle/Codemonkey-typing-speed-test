@@ -3,25 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>codemonkey — a typing test for code</title>
-  <meta name="description" content="Monkeytype, but for code. A minimalist typing speed test where you type real code snippets and measure your WPM and accuracy." />
-
-  <!-- social / link previews (Open Graph + Twitter) -->
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="codemonkey" />
-  <meta property="og:title" content="codemonkey — a typing test for code" />
-  <meta property="og:description" content="Monkeytype, but for code. Race through real code snippets and track your WPM and accuracy." />
-  <meta property="og:url" content="https://fizzexual.github.io/Codemonkey/" />
-  <meta property="og:image" content="https://fizzexual.github.io/Codemonkey/og-image.svg" />
-  <meta property="og:image:type" content="image/svg+xml" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="codemonkey — a typing test for code" />
-  <meta name="twitter:description" content="Monkeytype, but for code. Race through real code snippets and track your WPM and accuracy." />
-  <meta name="twitter:image" content="https://fizzexual.github.io/Codemonkey/og-image.svg" />
-  <meta name="theme-color" content="#e2b714" />
-
+  <title>typing speed test</title>
+  <meta name="description" content="A personal typing speed test: named test configs, percentile-based peak WPM/CPM, raw keystroke logs, and config comparison. Based on Codemonkey." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='11' cy='28' r='9' fill='%23e2b714'/><circle cx='53' cy='28' r='9' fill='%23e2b714'/><circle cx='9' cy='27' r='3.4' fill='%23323437'/><circle cx='55' cy='27' r='3.4' fill='%23323437'/><circle cx='32' cy='33' r='18' fill='%23e2b714'/><circle cx='25' cy='30' r='2.7' fill='%23323437'/><circle cx='39' cy='30' r='2.7' fill='%23323437'/><circle cx='29.5' cy='39' r='1.5' fill='%23323437'/><circle cx='34.5' cy='39' r='1.5' fill='%23323437'/><path d='M27 43.5 Q32 47.5 37 43.5' fill='none' stroke='%23323437' stroke-width='2' stroke-linecap='round'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,7 +15,7 @@
   <div class="app">
     <!-- ───────────────────────── header ───────────────────────── -->
     <header class="top-bar">
-      <a class="logo" href="." aria-label="codemonkey home">
+      <a class="logo" href="." aria-label="home">
         <svg class="logo-mark" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
           <circle class="m-ear" cx="11" cy="28" r="9"/>
           <circle class="m-ear" cx="53" cy="28" r="9"/>
@@ -46,28 +29,24 @@
           <circle class="m-feat" cx="34.5" cy="39" r="1.5"/>
           <path class="m-mouth" d="M27 43.5 Q32 47.5 37 43.5"/>
         </svg>
-        <span class="logo-text"><span class="logo-accent">code</span>monkey</span>
+        <span class="logo-text"><span class="logo-accent">typing</span>speed</span>
       </a>
       <nav class="top-nav">
-        <button id="history-toggle" class="icon-btn" title="your history" aria-label="your history">
+        <button id="history-toggle" class="icon-btn" title="all results" aria-label="all results">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="8"/><rect x="12" y="6" width="3" height="12"/><rect x="17" y="13" width="3" height="5"/></svg>
         </button>
-        <a class="icon-btn" id="github-link" href="https://github.com/fizzexual/Codemonkey" target="_blank" rel="noopener" title="source on github" aria-label="source on github">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.44 9.62 8.21 11.18.6.11.82-.25.82-.57 0-.28-.01-1.02-.02-2-3.34.71-4.04-1.58-4.04-1.58-.55-1.36-1.34-1.73-1.34-1.73-1.09-.73.08-.71.08-.71 1.2.08 1.84 1.21 1.84 1.21 1.07 1.79 2.81 1.27 3.5.97.11-.76.42-1.27.76-1.56-2.67-.3-5.47-1.3-5.47-5.79 0-1.28.47-2.33 1.24-3.15-.13-.3-.54-1.5.12-3.13 0 0 1.01-.32 3.3 1.2a11.6 11.6 0 0 1 3-.4c1.02 0 2.05.13 3 .4 2.28-1.52 3.29-1.2 3.29-1.2.66 1.63.25 2.83.12 3.13.77.82 1.24 1.87 1.24 3.15 0 4.5-2.81 5.48-5.49 5.77.43.36.81 1.08.81 2.18 0 1.58-.01 2.85-.01 3.24 0 .32.21.69.83.57A12.02 12.02 0 0 0 24 12.29C24 5.78 18.63.5 12 .5z"/></svg>
-        </a>
       </nav>
     </header>
 
     <!-- ───────────────────────── config bar ───────────────────────── -->
     <section class="config-bar" id="config-bar" aria-label="test settings">
-      <div class="config-group" id="mode-group" role="group" aria-label="mode">
-        <button class="config-btn" data-mode="time">⏱ time</button>
-        <button class="config-btn" data-mode="snippet">{ } snippet</button>
-      </div>
+      <input id="test-name" class="name-input" type="text" placeholder="test name (keyboard / config)" autocomplete="off" spellcheck="false" />
       <span class="config-sep"></span>
-      <div class="config-group" id="value-group" role="group" aria-label="length"></div>
+      <select id="corpus-select" class="config-select" aria-label="corpus"></select>
+      <input id="seed-input" class="seed-input" type="text" placeholder="seed (optional)" autocomplete="off" spellcheck="false" title="pin the random word corpus with a seed for repeatable runs" />
+      <button id="custom-text-btn" class="config-btn" title="paste a custom test text">custom text…</button>
       <span class="config-sep"></span>
-      <div class="config-group" id="lang-group" role="group" aria-label="language"></div>
+      <div class="config-group" id="value-group" role="group" aria-label="duration"></div>
       <span class="config-sep config-sep-flex"></span>
       <div class="config-group" id="theme-group">
         <label class="theme-label" for="theme-select">theme</label>
@@ -79,10 +58,10 @@
     <main class="stage">
       <section class="test-panel" id="test-panel">
         <div class="live-bar">
-          <span class="live-progress" id="live-progress">60</span>
+          <span class="live-progress" id="live-progress">30</span>
           <span class="live-stat" id="live-wpm">0 wpm</span>
           <span class="live-stat" id="live-acc">100%</span>
-          <span class="live-lang" id="live-lang">javascript</span>
+          <span class="live-lang" id="live-label">english 1k</span>
         </div>
 
         <div class="code-wrap">
@@ -96,9 +75,10 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
           <p class="hint">
-            <span class="key">tab</span> restart ·
+            timer starts on your first keystroke ·
+            <span class="key">tab</span> new test ·
             <span class="key">esc</span> reset ·
-            <span class="key">enter</span> new line (auto-indented)
+            <span class="key">enter</span> new line (custom text)
           </p>
         </div>
       </section>
@@ -108,8 +88,20 @@
         <div class="results-top">
           <div class="results-headline">
             <div class="big-stat">
+              <div class="big-label" id="lbl-top-wpm">top wpm</div>
+              <div class="big-value" id="r-top-wpm">0</div>
+            </div>
+            <div class="big-stat">
               <div class="big-label">wpm</div>
               <div class="big-value" id="r-wpm">0</div>
+            </div>
+            <div class="big-stat">
+              <div class="big-label">top cpm</div>
+              <div class="big-value" id="r-top-cpm">0</div>
+            </div>
+            <div class="big-stat">
+              <div class="big-label">cpm</div>
+              <div class="big-value" id="r-cpm">0</div>
             </div>
             <div class="big-stat">
               <div class="big-label">acc</div>
@@ -124,39 +116,75 @@
 
         <div class="results-grid">
           <div class="mini-stat"><div class="mini-label">raw</div><div class="mini-value" id="r-raw">0</div></div>
-          <div class="mini-stat"><div class="mini-label">characters</div><div class="mini-value" id="r-chars">0/0</div></div>
           <div class="mini-stat"><div class="mini-label">consistency</div><div class="mini-value" id="r-consistency">0%</div></div>
           <div class="mini-stat"><div class="mini-label">time</div><div class="mini-value" id="r-time">0s</div></div>
           <div class="mini-stat"><div class="mini-label">test</div><div class="mini-value" id="r-test">—</div></div>
-          <div class="mini-stat"><div class="mini-label">your best</div><div class="mini-value" id="r-pb">—</div></div>
+          <div class="mini-stat"><div class="mini-label">best (top wpm)</div><div class="mini-value" id="r-pb">—</div></div>
         </div>
 
         <div class="results-actions">
           <button id="next-btn" class="action-btn primary" title="next test (Enter)">next test</button>
-          <button id="repeat-btn" class="action-btn" title="repeat same snippet">repeat</button>
+          <button id="repeat-btn" class="action-btn" title="repeat same corpus">repeat</button>
         </div>
+      </section>
+
+      <!-- ───────────────────────── all-results screen ───────────────────────── -->
+      <section class="history-screen" id="history-screen" hidden aria-label="all results">
+        <div class="history-head">
+          <h2>all results</h2>
+          <div class="history-controls">
+            <label class="ctl">top
+              <input id="percentile-input" class="ctl-input" type="number" min="1" max="100" step="1" title="percentile of interest (%)" />%
+            </label>
+            <label class="ctl">window
+              <input id="window-input" class="ctl-input" type="number" min="0.5" max="10" step="0.5" title="speed sampling window (seconds)" />s
+            </label>
+            <select id="name-filter" class="config-select" aria-label="filter by test name"></select>
+            <button id="delete-name-btn" class="text-btn danger">delete all for name…</button>
+            <button id="export-json-btn" class="text-btn">export json</button>
+            <button id="export-csv-btn" class="text-btn">export csv</button>
+            <button id="import-btn" class="text-btn">import</button>
+            <input id="import-input" type="file" accept=".json,application/json" hidden />
+            <button id="close-history-screen" class="icon-btn" aria-label="close (esc)">✕</button>
+          </div>
+        </div>
+
+        <div class="compare-wrap">
+          <canvas id="compare-graph"></canvas>
+          <div id="legend" class="legend"></div>
+        </div>
+
+        <h3 class="section-label">runs (newest first)</h3>
+        <div class="results-list" id="results-list"></div>
+
+        <h3 class="section-label">problem keys (selected runs)</h3>
+        <div id="keymap" class="keymap"></div>
       </section>
     </main>
 
-    <!-- ───────────────────────── history drawer ───────────────────────── -->
-    <aside class="history-drawer" id="history-drawer" hidden aria-label="test history">
-      <div class="history-head">
-        <h2>your recent tests</h2>
-        <div class="history-head-actions">
-          <button id="clear-history" class="text-btn">clear</button>
-          <button id="close-history" class="icon-btn" aria-label="close history">✕</button>
+    <!-- ───────────────────────── custom text dialog ───────────────────────── -->
+    <div class="dialog-overlay" id="text-dialog" hidden>
+      <div class="dialog">
+        <h3>custom test text</h3>
+        <input id="text-name" class="name-input" type="text" placeholder="corpus name (e.g. quotes-1)" autocomplete="off" spellcheck="false" />
+        <textarea id="text-body" rows="10" placeholder="paste the text you want to type…"></textarea>
+        <div class="dialog-actions">
+          <button id="text-save" class="action-btn primary">save &amp; use</button>
+          <button id="text-delete" class="action-btn danger">delete</button>
+          <button id="text-close" class="action-btn">close</button>
         </div>
       </div>
-      <div class="history-body" id="history-body"></div>
-    </aside>
+    </div>
+
+    <!-- ───────────────────────── toast ───────────────────────── -->
+    <div class="toast" id="toast" hidden>
+      <span id="toast-msg"></span>
+      <button id="toast-undo" class="text-btn" hidden>undo</button>
+    </div>
 
     <!-- ───────────────────────── footer ───────────────────────── -->
     <footer class="bottom-bar">
-      <span class="footer-note footer-tip">a <a href="https://monkeytype.com" target="_blank" rel="noopener">monkeytype</a>-inspired typing test for developers</span>
-      <a class="footer-star" href="https://github.com/fizzexual/Codemonkey" target="_blank" rel="noopener" aria-label="star codemonkey on github">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-        <span>like it? <strong>star it on github</strong> — it helps a student out</span>
-      </a>
+      <span class="footer-note">engine based on <a href="https://github.com/fizzexual/Codemonkey" target="_blank" rel="noopener">Codemonkey</a> (MIT) · words from <a href="https://monkeytype.com" target="_blank" rel="noopener">Monkeytype</a> english_1k</span>
     </footer>
   </div>
 
@@ -173,6 +201,11 @@
   <script src="js/snippets/bash.js"></script>
   <script src="js/snippets/quotes.js"></script>
   <script src="js/snippets/sprout.js"></script>
+  <script src="js/core/english-words.js"></script>
+  <script src="js/core/rng.js"></script>
+  <script src="js/core/corpus.js"></script>
+  <script src="js/core/metrics.js"></script>
+  <script src="js/core/storage.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

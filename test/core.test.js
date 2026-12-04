@@ -126,6 +126,13 @@ test("metrics: consistency stays within 0..100", () => {
   assert.ok(r.consistency >= 0 && r.consistency <= 100, "was " + r.consistency);
 });
 
+test("metrics: run shorter than one window yields one clipped sample", () => {
+  const log = steadyLog(60, 1); // 1s total, default window is 2s
+  const r = Metrics.analyze(log, 1, {});
+  assert.strictEqual(r.samples.length, 1);
+  assert.ok(Math.abs(r.topWpm - 60) < 1, "topWpm was " + r.topWpm);
+});
+
 // ---- storage ---------------------------------------------------------------
 function fakeBackend() {
   const data = {};

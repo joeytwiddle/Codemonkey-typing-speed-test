@@ -13,3 +13,4 @@ desktop.ini
 *.log
 npm-debug.log*
 .cache/
+node_modules/
