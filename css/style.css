@@ -453,8 +453,26 @@ a { color: inherit; text-decoration: none; }
 .text-btn.danger:hover { color: var(--error); }
 .section-label { color: var(--sub); font-size: 0.85rem; font-weight: 500; }
 
-.compare-wrap { width: 100%; }
+.compare-wrap { position: relative; width: 100%; }
 #compare-graph { width: 100%; height: 240px; display: block; }
+.chart-tip {
+  position: absolute;
+  top: 0; left: 0;
+  background: var(--bg-alt);
+  border: 1px solid var(--sub-alt);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+  min-width: 11rem;
+}
+.chart-tip .tip-head { color: var(--text); font-family: "JetBrains Mono", monospace; margin-bottom: 0.25rem; }
+.chart-tip .tip-row { display: flex; justify-content: space-between; gap: 1rem; color: var(--sub); }
+.chart-tip .tip-row b { color: var(--text); font-family: "JetBrains Mono", monospace; font-weight: 500; }
+.chart-tip .tip-date { margin-top: 0.25rem; font-size: 0.7rem; color: var(--sub); opacity: 0.75; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin-top: 0.4rem; }
 .legend-chip {
   display: inline-flex; align-items: center; gap: 0.35rem;

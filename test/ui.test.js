@@ -279,6 +279,50 @@ test("test-name input offers previously used names as suggestions", () => {
   w.close();
 });
 
+test("history chart: hovering a dot shows a tooltip with that run's data", () => {
+  const dom = bootPage();
+  const w = dom.window;
+  const d = w.document;
+  const vt = virtualTime(w);
+
+  // give the chart a real size so dot coordinates are computable
+  d.getElementById("compare-graph").getBoundingClientRect = () => ({
+    left: 0, top: 0, right: 600, bottom: 240, width: 600, height: 240
+  });
+
+  d.getElementById("test-name").value = "kb-a";
+  d.getElementById("test-name").dispatchEvent(new w.Event("input", { bubbles: true }));
+  d.getElementById("custom-text-btn").click();
+  d.getElementById("text-name").value = "tiny";
+  d.getElementById("text-body").value = "abc";
+  d.getElementById("text-save").click();
+  key(w, { key: "a", code: "KeyA" });
+  vt.advance(300);
+  key(w, { key: "b", code: "KeyB" });
+  vt.advance(300);
+  key(w, { key: "c", code: "KeyC" }); // 3 chars over 0.6s = top wpm 60
+  vt.restore();
+
+  d.getElementById("tab-history").click();
+  const tip = d.getElementById("chart-tip");
+
+  // single run, 600px chart: the dot sits at x = 36 + (600-36-12)/2 = 312, y = 14
+  d.getElementById("compare-graph").dispatchEvent(new w.MouseEvent("mousemove", {
+    bubbles: true, clientX: 314, clientY: 16
+  }));
+  assert.strictEqual(tip.hidden, false, "tooltip shown near a dot");
+  assert.ok(tip.textContent.includes("kb-a"), "test name shown");
+  assert.ok(tip.textContent.includes("run 1"), "run number shown");
+  assert.ok(tip.textContent.includes("60"), "top wpm shown");
+
+  // far from any dot: tooltip hides
+  d.getElementById("compare-graph").dispatchEvent(new w.MouseEvent("mousemove", {
+    bubbles: true, clientX: 500, clientY: 200
+  }));
+  assert.strictEqual(tip.hidden, true, "tooltip hidden away from dots");
+  w.close();
+});
+
 test("export produces JSON with raw logs; import merges without duplicates", () => {
   const dom = bootPage();
   const w = dom.window;

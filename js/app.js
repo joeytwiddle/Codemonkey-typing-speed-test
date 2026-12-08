@@ -98,6 +98,7 @@
     el.windowInput = document.getElementById("window-input");
     el.deleteNameBtn = document.getElementById("delete-name-btn");
     el.compareGraph = document.getElementById("compare-graph");
+    el.chartTip = document.getElementById("chart-tip");
     el.legend = document.getElementById("legend");
     el.keymap = document.getElementById("keymap");
     el.exportJsonBtn = document.getElementById("export-json-btn");
@@ -700,7 +701,11 @@
     return "english1k" + (c.seedPinned && c.seedUsed != null ? " · seed " + c.seedUsed : "");
   }
 
+  let comparePoints = []; // hover targets: { x, y, run, runNo } in CSS px
+
   function renderCompareGraph(runs, attempt) {
+    comparePoints = [];
+    hideChartTip();
     let canvas = el.compareGraph;
     let rect = canvas.getBoundingClientRect();
     if (rect.width === 0) {
@@ -788,10 +793,12 @@
       ctx.stroke();
       ctx.globalAlpha = 1;
       pts.forEach(function (r) {
+        let x = px(runIndex[r.id]), y = py(r.view.topWpm);
         ctx.beginPath();
-        ctx.arc(px(runIndex[r.id]), py(r.view.topWpm), 4.5, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fillStyle = nameColor[n];
         ctx.fill();
+        comparePoints.push({ x: x, y: y, run: r, runNo: runIndex[r.id] });
       });
     });
 
@@ -819,6 +826,48 @@
       });
       el.legend.appendChild(chip);
     });
+  }
+
+  /* ---------- chart tooltip ---------- */
+  function showChartTip(point, mouseX, mouseY) {
+    let r = point.run;
+    let d = r.view;
+    el.chartTip.innerHTML =
+      '<div class="tip-head">' + escapeHtml(r.testName) + " · run " + point.runNo + "</div>" +
+      '<div class="tip-row"><span>top ' + viewOpts.percentile + "% wpm</span><b>" + d.topWpm + "</b></div>" +
+      '<div class="tip-row"><span>wpm</span><b>' + d.netWpm + "</b></div>" +
+      '<div class="tip-row"><span>top ' + viewOpts.percentile + "% cpm</span><b>" + d.topCpm + "</b></div>" +
+      '<div class="tip-row"><span>cpm</span><b>' + d.cpm + "</b></div>" +
+      '<div class="tip-row"><span>accuracy</span><b>' + d.acc + "%</b></div>" +
+      '<div class="tip-row"><span>consistency</span><b>' + d.consistency + "%</b></div>" +
+      '<div class="tip-row"><span>length</span><b>' + (r.elapsed || 0).toFixed(1) + "s</b></div>" +
+      '<div class="tip-row"><span>corpus</span><b>' + escapeHtml(corpusLabel(r)) + "</b></div>" +
+      '<div class="tip-date">' + formatDate(r.date) + "</div>";
+    el.chartTip.hidden = false;
+    // keep the tooltip inside the chart area
+    let wrap = el.compareGraph.parentElement;
+    let maxX = wrap.clientWidth - el.chartTip.offsetWidth - 4;
+    let maxY = wrap.clientHeight - el.chartTip.offsetHeight - 4;
+    el.chartTip.style.left = Math.min(mouseX + 14, Math.max(0, maxX)) + "px";
+    el.chartTip.style.top = Math.min(mouseY + 12, Math.max(0, maxY)) + "px";
+  }
+
+  function hideChartTip() {
+    if (el.chartTip) el.chartTip.hidden = true;
+  }
+
+  function onCompareHover(e) {
+    if (comparePoints.length === 0) return;
+    let rect = el.compareGraph.getBoundingClientRect();
+    let mx = e.clientX - rect.left;
+    let my = e.clientY - rect.top;
+    let best = null, bestDist = 12; // hit radius in CSS px
+    comparePoints.forEach(function (p) {
+      let dist = Math.hypot(p.x - mx, p.y - my);
+      if (dist < bestDist) { bestDist = dist; best = p; }
+    });
+    if (best) showChartTip(best, mx, my);
+    else hideChartTip();
   }
 
   function renderKeyMap(runs) {
@@ -1090,6 +1139,8 @@
     el.closeHistory.addEventListener("click", showTest);
 
     el.nameFilter.addEventListener("change", renderResultsPage);
+    el.compareGraph.addEventListener("mousemove", onCompareHover);
+    el.compareGraph.addEventListener("mouseleave", hideChartTip);
     el.percentileInput.addEventListener("change", function () {
       let v = parseFloat(el.percentileInput.value);
       if (v >= 1 && v <= 100) { viewOpts.percentile = v; saveViewOpts(); }
