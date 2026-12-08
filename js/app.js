@@ -64,6 +64,9 @@
     el.textDelete = document.getElementById("text-delete");
     el.textClose = document.getElementById("text-close");
     el.themeSelect = document.getElementById("theme-select");
+    el.tabTest = document.getElementById("tab-test");
+    el.tabHistory = document.getElementById("tab-history");
+    el.nameList = document.getElementById("test-name-list");
     el.display = document.getElementById("code-display");
     el.caret = document.getElementById("caret");
     el.liveBar = document.querySelector(".live-bar");
@@ -289,6 +292,7 @@
     el.results.hidden = true;
     el.testPanel.hidden = false;
     el.historyScreen.hidden = true;
+    setTabs();
     el.display.classList.remove("typing");
     el.liveBar.classList.add("dim");
     updateProgress();
@@ -460,6 +464,7 @@
       }
     };
     Store.add(run);
+    updateNameList(Store.names());
 
     let pbKey = run.testName + "|" + config.corpusId + "|" + config.timeLimit;
     let pb = loadPb();
@@ -581,11 +586,21 @@
     el.historyScreen.hidden = false;
     el.testPanel.hidden = true;
     el.results.hidden = true;
+    setTabs();
     renderResultsPage();
   }
-  function closeHistoryScreen() {
+  // return to the test view exactly as it was: resume a run in progress,
+  // or show the finished-run results screen
+  function showTest() {
     el.historyScreen.hidden = true;
-    loadTest(false);
+    el.testPanel.hidden = !!(st && st.finished);
+    el.results.hidden = !(st && st.finished);
+    setTabs();
+  }
+  function setTabs() {
+    let historyActive = !el.historyScreen.hidden;
+    el.tabTest.classList.toggle("active", !historyActive);
+    el.tabHistory.classList.toggle("active", historyActive);
   }
 
   // headline numbers recomputed from the raw key log at the current view settings
@@ -622,6 +637,7 @@
       let n = r.testName || "unnamed";
       if (!(n in seen)) { seen[n] = true; names.push(n); }
     });
+    updateNameList(names);
     let cur = el.nameFilter.value;
     el.nameFilter.innerHTML = "";
     let all = document.createElement("option");
@@ -637,6 +653,17 @@
     if (cur && (cur === "__all" || names.indexOf(cur) >= 0)) el.nameFilter.value = cur;
     el.deleteNameBtn.textContent = cur === "__all" || cur === ""
       ? "delete all for name…" : "delete all: " + cur;
+  }
+
+  // autocomplete suggestions for the test-name input (most recent first)
+  function updateNameList(names) {
+    el.nameList.innerHTML = "";
+    (names || []).forEach(function (n) {
+      if (!n) return;
+      let opt = document.createElement("option");
+      opt.value = n;
+      el.nameList.appendChild(opt);
+    });
   }
 
   function renderList(runs) {
@@ -705,18 +732,25 @@
     let nameColor = {};
     names.forEach(function (n, i) { nameColor[n] = PALETTE[i % PALETTE.length]; });
 
-    let minDate = Infinity, maxDate = -Infinity, maxWpm = 10;
+    // x-axis: the run's position in the global chronological order (1..N),
+    // so idle days don't create gaps
+    let chrono = runs.slice().sort(function (a, b) { return a.date - b.date; });
+    let runIndex = {};
+    chrono.forEach(function (r, i) { runIndex[r.id] = i + 1; });
+    let maxIndex = chrono.length;
+
+    let maxWpm = 10;
     names.forEach(function (n) {
       byName[n].forEach(function (r) {
-        minDate = Math.min(minDate, r.date);
-        maxDate = Math.max(maxDate, r.date);
         maxWpm = Math.max(maxWpm, r.view.topWpm);
       });
     });
-    if (maxDate === minDate) maxDate = minDate + 1;
     maxWpm = Math.ceil(maxWpm / 20) * 20;
 
-    function px(t) { return padL + ((t - minDate) / (maxDate - minDate)) * plotW; }
+    function px(i) {
+      if (maxIndex === 1) return padL + plotW / 2;
+      return padL + ((i - 1) / (maxIndex - 1)) * plotW;
+    }
     function py(w) { return padT + plotH - (w / maxWpm) * plotH; }
 
     ctx.font = "11px 'JetBrains Mono', monospace";
@@ -742,24 +776,35 @@
     names.forEach(function (n) {
       if (hiddenNames[n]) return;
       let pts = byName[n].slice().sort(function (a, b) { return a.date - b.date; });
-      ctx.globalAlpha = 0.9;
+      ctx.globalAlpha = 0.5; // lines join the dots at half opacity
       ctx.strokeStyle = nameColor[n];
       ctx.lineWidth = 2;
       ctx.lineJoin = "round";
       ctx.beginPath();
       pts.forEach(function (r, i) {
-        let x = px(r.date), y = py(r.view.topWpm);
+        let x = px(runIndex[r.id]), y = py(r.view.topWpm);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
+      ctx.globalAlpha = 1;
       pts.forEach(function (r) {
         ctx.beginPath();
-        ctx.arc(px(r.date), py(r.view.topWpm), 3, 0, Math.PI * 2);
+        ctx.arc(px(runIndex[r.id]), py(r.view.topWpm), 4.5, 0, Math.PI * 2);
         ctx.fillStyle = nameColor[n];
         ctx.fill();
       });
-      ctx.globalAlpha = 1;
     });
+
+    // sparse x labels: run numbers
+    if (maxIndex > 1) {
+      ctx.fillStyle = colSub;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      let labelStep = Math.max(1, Math.ceil(maxIndex / 8));
+      for (let i = 1; i <= maxIndex; i += labelStep) {
+        ctx.fillText(String(i), px(i), H - padB + 6);
+      }
+    }
 
     // legend chips
     el.legend.innerHTML = "";
@@ -945,7 +990,7 @@
       return;
     }
     if (!el.historyScreen.hidden) {
-      if (e.key === "Escape") { e.preventDefault(); closeHistoryScreen(); }
+      if (e.key === "Escape") { e.preventDefault(); showTest(); }
       return;
     }
 
@@ -1037,11 +1082,12 @@
     el.nextBtn.addEventListener("click", function () { loadTest(false); el.nextBtn.blur(); });
     el.repeatBtn.addEventListener("click", function () { loadTest(true); el.repeatBtn.blur(); });
 
-    document.getElementById("history-toggle").addEventListener("click", function () {
+    el.tabTest.addEventListener("click", showTest);
+    el.tabHistory.addEventListener("click", function () {
       if (el.historyScreen.hidden) openHistory();
-      else closeHistoryScreen();
+      else showTest();
     });
-    el.closeHistory.addEventListener("click", closeHistoryScreen);
+    el.closeHistory.addEventListener("click", showTest);
 
     el.nameFilter.addEventListener("change", renderResultsPage);
     el.percentileInput.addEventListener("change", function () {
@@ -1125,6 +1171,7 @@
     el.nameInput.value = config.testName;
     buildValueButtons();
     buildCorpusOptions();
+    updateNameList(Store.names());
     wire();
     loadTest(false);
     if (document.fonts && document.fonts.ready) {

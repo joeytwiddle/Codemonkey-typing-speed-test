@@ -163,7 +163,7 @@ test("results page: list, per-row delete with undo, delete-all-for-name", () => 
   d.getElementById("test-name").dispatchEvent(new w.Event("input", { bubbles: true }));
   runOnce();
 
-  d.getElementById("history-toggle").click();
+  d.getElementById("tab-history").click();
   assert.strictEqual(d.getElementById("history-screen").hidden, false);
   assert.strictEqual(d.getElementById("results-list").children.length, 2);
 
@@ -199,7 +199,7 @@ test("results page: percentile and window controls recompute from the key log", 
     if (i < 9) key(w, { key: " ", code: "Space" }); // spaces between words
   });
   vt.restore();
-  d.getElementById("history-toggle").click();
+  d.getElementById("tab-history").click();
 
   const topCell = () => d.querySelector(".rr-stat.rr-top").textContent;
   const before = topCell();
@@ -210,6 +210,72 @@ test("results page: percentile and window controls recompute from the key log", 
   d.getElementById("percentile-input").value = "30";
   d.getElementById("percentile-input").dispatchEvent(new w.Event("change", { bubbles: true }));
   assert.strictEqual(topCell(), before);
+  w.close();
+});
+
+test("tabs: switching to History and back preserves a run in progress", () => {
+  const dom = bootPage();
+  const w = dom.window;
+  const d = w.document;
+  d.getElementById("custom-text-btn").click();
+  d.getElementById("text-name").value = "tiny";
+  d.getElementById("text-body").value = "abcdef";
+  d.getElementById("text-save").click();
+
+  key(w, { key: "a", code: "KeyA" });
+  key(w, { key: "b", code: "KeyB" }); // run in progress
+
+  d.getElementById("tab-history").click();
+  assert.strictEqual(d.getElementById("history-screen").hidden, false);
+  assert.ok(d.getElementById("tab-history").classList.contains("active"));
+  d.getElementById("tab-test").click();
+  assert.strictEqual(d.getElementById("history-screen").hidden, true);
+  assert.ok(d.getElementById("tab-test").classList.contains("active"));
+
+  // the in-progress run survived the round trip: next keystroke continues it
+  key(w, { key: "c", code: "KeyC" });
+  key(w, { key: "d", code: "KeyD" });
+  key(w, { key: "e", code: "KeyE" });
+  key(w, { key: "f", code: "KeyF" });
+  assert.strictEqual(d.getElementById("results").hidden, false, "run resumed and finished");
+  const runs = JSON.parse(w.localStorage.getItem("tst-results"));
+  assert.strictEqual(runs.length, 1);
+  assert.strictEqual(runs[0].keyLog.length, 6);
+  w.close();
+});
+
+test("test-name input offers previously used names as suggestions", () => {
+  const dom = bootPage();
+  const w = dom.window;
+  const d = w.document;
+
+  function runOnce(name) {
+    d.getElementById("test-name").value = name;
+    d.getElementById("test-name").dispatchEvent(new w.Event("input", { bubbles: true }));
+    d.getElementById("custom-text-btn").click();
+    d.getElementById("text-name").value = "tiny";
+    d.getElementById("text-body").value = "abc";
+    d.getElementById("text-save").click();
+    key(w, { key: "a", code: "KeyA" });
+    key(w, { key: "b", code: "KeyB" });
+    key(w, { key: "c", code: "KeyC" });
+    d.getElementById("next-btn").click();
+  }
+  runOnce("kb-a");
+  runOnce("kb-b");
+
+  const suggestions = Array.from(d.getElementById("test-name-list").children).map((o) => o.value);
+  assert.ok(suggestions.includes("kb-a"), "kb-a suggested");
+  assert.ok(suggestions.includes("kb-b"), "kb-b suggested");
+
+  // deleting all runs of kb-a removes it from the suggestions
+  d.getElementById("tab-history").click();
+  d.getElementById("name-filter").value = "kb-a";
+  d.getElementById("name-filter").dispatchEvent(new w.Event("change", { bubbles: true }));
+  w.confirm = () => true;
+  d.getElementById("delete-name-btn").click();
+  const after = Array.from(d.getElementById("test-name-list").children).map((o) => o.value);
+  assert.ok(!after.includes("kb-a"), "deleted name no longer suggested");
   w.close();
 });
 

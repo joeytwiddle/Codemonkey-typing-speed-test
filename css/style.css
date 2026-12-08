@@ -167,6 +167,16 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
   justify-content: space-between;
 }
+.top-nav { display: flex; align-items: center; gap: 0.4rem; }
+.tab-btn {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  border: none; border-radius: 8px;
+  background: transparent; color: var(--sub);
+  padding: 0.4rem 0.8rem; font-size: 0.85rem;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.tab-btn:hover { color: var(--text); background: var(--bg-alt); }
+.tab-btn.active { color: var(--accent); }
 .logo {
   display: flex;
   align-items: center;
@@ -186,7 +196,6 @@ a { color: inherit; text-decoration: none; }
 .logo-text { transition: opacity 0.15s ease; }
 .logo:hover .logo-text { opacity: 0.85; }
 
-.top-nav { display: flex; align-items: center; gap: 0.4rem; }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border: none; border-radius: 8px;
